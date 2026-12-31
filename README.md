@@ -3,7 +3,7 @@
 A personal money tracker that runs in the browser and installs to your phone's home screen.
 
 - Money in (where it came from) and money out (where it went), with any date
-- Friends: lent, borrowed, got back, paid back, and a running total per person
+- Friends: money given or taken, paybacks recorded from each person's page, and a running total per person
 - Trips: a group wallet you manage, or a simple date-range label for your own spending
 - Timeline of every entry, filterable by type and month
 - Stats: this month day by day, daily average, biggest months, lifetime averages

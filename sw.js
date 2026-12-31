@@ -1,5 +1,5 @@
 // Offline support: always try the network first so the newest version loads; fall back to the cache offline.
-const CACHE = 'hisaab-v4';
+const CACHE = 'hisaab-v5';
 const SHELL = [
   './', './index.html', './css/app.css', './js/app.js', './js/store.js', './js/ui.js',
   './fonts/manrope.woff2', './fonts/rozha-one.woff2', './manifest.webmanifest',

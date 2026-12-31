@@ -239,7 +239,7 @@ export function personName(id) {
 // Effect of a debt entry on my cash, and on "how much this person owes me".
 export const DEBT_CASH = { lent: -1, got_back: 1, borrowed: 1, paid_back: -1 };
 export const DEBT_NET = { lent: 1, got_back: -1, borrowed: -1, paid_back: 1 };
-export const DEBT_LABEL = { lent: 'Lent', got_back: 'Got back', borrowed: 'Borrowed', paid_back: 'Paid back' };
+export const DEBT_LABEL = { lent: 'Given', got_back: 'Got back', borrowed: 'Taken', paid_back: 'Paid back' };
 
 /* ---------- trips ---------- */
 

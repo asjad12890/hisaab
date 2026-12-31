@@ -140,8 +140,6 @@ function viewTimeline() {
   const groups = new Map();
   for (const f of list) { if (!groups.has(f.date)) groups.set(f.date, []); groups.get(f.date).push(f); }
   const chip = (v, l) => `<button class="fchip" aria-pressed="${ui.tlFilter === v}" data-act="tlFilter" data-v="${v}">${l}</button>`;
-  const totalIn = list.reduce((a, f) => a + Math.max(0, f.cash), 0);
-  const totalOut = list.reduce((a, f) => a + Math.max(0, -f.cash), 0);
 
   return `
   ${header('Timeline')}
@@ -154,7 +152,6 @@ function viewTimeline() {
       </select>
     </label>
   </div>
-  ${list.length ? `<p class="tl-sum"><span>${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span><span class="pos">+${num(totalIn)}</span><span class="neg">−${num(totalOut)}</span></p>` : ''}
   ${list.length ? [...groups.entries()].map(([date, items]) => {
     const net = items.reduce((a, f) => a + f.cash, 0);
     const trips = S.tripForDate(date);
@@ -181,8 +178,8 @@ function viewFriends() {
     <div class="jewel j-out"><span class="j-label">You owe them</span><span class="j-num">${rs(iOwe)}</span></div>
   </section>
   <div class="btn-row">
-    <button class="btn" data-act="debtForm" data-kind="lent">${icon('out')} I lent money</button>
-    <button class="btn" data-act="debtForm" data-kind="borrowed">${icon('in')} I borrowed</button>
+    <button class="btn" data-act="debtForm" data-kind="lent">${icon('out')} Given</button>
+    <button class="btn" data-act="debtForm" data-kind="borrowed">${icon('in')} Taken</button>
   </div>
   <section class="block">
     ${people.length ? `<div class="list">${people.map(p => `
@@ -194,8 +191,7 @@ function viewFriends() {
         <span class="row-amt ${p.status === 'settled' || p.status === 'new' ? 'zero' : p.net > 0 ? 'pos' : 'owe'}">${p.status === 'settled' || p.status === 'new' ? '0' : num(Math.abs(p.net))}</span>
       </a>`).join('')}</div>`
       : emptyState('No friends added', 'Add the people you lend to, borrow from or go on trips with.', `<button class="btn primary" data-act="newPerson">${icon('userPlus')} Add a friend</button>`)}
-  </section>
-  <p class="legend-note"><span class="lg"><span class="lk solid"></span>nothing paid back yet</span><span class="lg"><span class="lk dashed"></span>partly paid</span><span class="lg"><span class="lk struck">Struck name</span>settled</span></p>`;
+  </section>`;
 }
 
 function viewPerson(id) {
@@ -208,13 +204,11 @@ function viewPerson(id) {
   <section class="person-hero ${owes ? 'is-pos' : owe ? 'is-neg' : ''}">
     <p class="ph-label">${owes ? `${esc(p.name)} owes you` : owe ? `You owe ${esc(p.name)}` : 'All settled'}</p>
     <p class="ph-num">${rs(L.net)}</p>
-    ${(owes || owe) ? `<button class="btn primary" data-act="settle" data-id="${id}">${icon('check')} Settle ${rs(L.net)}</button>` : ''}
+    ${(owes || owe) ? `<button class="btn primary" data-act="payback" data-id="${id}">${icon('check')} ${owes ? 'They paid back' : 'I paid back'}</button>` : ''}
   </section>
   <div class="btn-grid">
-    <button class="btn" data-act="debtForm" data-kind="lent" data-person="${id}">${icon('out')} Lent</button>
-    <button class="btn" data-act="debtForm" data-kind="borrowed" data-person="${id}">${icon('in')} Borrowed</button>
-    <button class="btn" data-act="debtForm" data-kind="got_back" data-person="${id}">${icon('in')} Got back</button>
-    <button class="btn" data-act="debtForm" data-kind="paid_back" data-person="${id}">${icon('out')} Paid back</button>
+    <button class="btn" data-act="debtForm" data-kind="lent" data-person="${id}">${icon('out')} Given</button>
+    <button class="btn" data-act="debtForm" data-kind="borrowed" data-person="${id}">${icon('in')} Taken</button>
   </div>
   <section class="block">
     <div class="block-head"><h2>History</h2></div>
@@ -656,22 +650,27 @@ function personPicker(selected) {
 
 const DEBT_HELP = {
   lent: 'You gave them money. It leaves your balance until they pay you back.',
-  borrowed: 'They gave you money. It adds to your balance and you owe it back.',
+  borrowed: 'You took money from them. It adds to your balance and you owe it back.',
   got_back: 'They paid you back. It returns to your balance.',
   paid_back: 'You paid them back. It leaves your balance.',
 };
 
 function debtForm(existing, preset = {}) {
   const d = existing || { kind: preset.kind || 'lent', personId: preset.person || '', amount: preset.amount || '', date: S.today(), note: '', cash: true };
+  const repay = d.kind === 'got_back' || d.kind === 'paid_back';
+  const kinds = repay ? [['got_back', 'They paid me'], ['paid_back', 'I paid them']] : [['lent', 'Given'], ['borrowed', 'Taken']];
+  const fixedPerson = repay && d.personId && S.findPerson(d.personId);
+  const owed = fixedPerson ? Math.abs(S.personLedger(d.personId).net + (existing ? S.DEBT_NET[existing.kind] * existing.amount * -1 : 0)) : 0;
   openSheet(`
     <form class="form" novalidate>
-      ${sheetHead(existing ? 'Edit debt entry' : 'Friend money')}
-      <div class="seg four" role="radiogroup" aria-label="What happened">
-        ${[['lent', 'Lent'], ['borrowed', 'Borrowed'], ['got_back', 'Got back'], ['paid_back', 'Paid back']].map(([v, l]) => `<label><input type="radio" name="kind" value="${v}" ${d.kind === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+      ${sheetHead(repay ? (existing ? 'Edit payback' : 'Paid back') : existing ? 'Edit entry' : 'Friend money', fixedPerson ? esc(fixedPerson.name) : '')}
+      <div class="seg" role="radiogroup" aria-label="What happened">
+        ${kinds.map(([v, l]) => `<label><input type="radio" name="kind" value="${v}" ${d.kind === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}
       </div>
       <p class="hint" data-help>${DEBT_HELP[d.kind]}</p>
       ${amountField(d.amount)}
-      ${personPicker(d.personId)}
+      ${owed > 0.004 ? `<p class="hint">Still owed before this: <b>${rs(owed)}</b>. <button type="button" class="link" data-fill="${owed}">Fill full amount</button></p>` : ''}
+      ${fixedPerson ? `<input type="hidden" name="personFixed" value="${d.personId}">` : personPicker(d.personId)}
       <div class="grid2">
         ${field('Date', `<input type="date" name="date" value="${d.date}" required>`)}
         ${field('Note', `<input name="note" value="${esc(d.note || '')}" placeholder="Optional">`)}
@@ -682,11 +681,12 @@ function debtForm(existing, preset = {}) {
       <div class="actions">${existing ? delBtn() : ''}<button class="btn primary grow" type="submit">${icon('check')} Save</button></div>
     </form>`, (root, form) => {
     form.addEventListener('change', e => { if (e.target.name === 'kind') form.querySelector('[data-help]').textContent = DEBT_HELP[e.target.value]; });
+    root.querySelector('[data-fill]')?.addEventListener('click', ev => { form.amount.value = num(+ev.currentTarget.dataset.fill); form.amount.dispatchEvent(new Event('input', { bubbles: true })); });
     form.addEventListener('submit', e => {
       e.preventDefault();
       const amount = parseAmount(form.amount.value);
       if (!(amount > 0)) return showErr(form, 'Enter an amount above zero.');
-      let pid = form.newPerson.value.trim() ? S.addPerson(form.newPerson.value) : form.querySelector('input[name=personId]:checked')?.value;
+      let pid = form.personFixed ? form.personFixed.value : form.newPerson.value.trim() ? S.addPerson(form.newPerson.value) : form.querySelector('input[name=personId]:checked')?.value;
       if (!pid) return showErr(form, 'Pick a friend or type a name.');
       S.upsert('debts', { ...(existing ? { id: existing.id } : {}), kind: form.kind.value, personId: pid, amount, date: form.date.value, note: form.note.value.trim(), cash: form.cash.checked });
       closeSheet(); toast('Saved');
@@ -853,9 +853,8 @@ function expenseForm(tripId, existing) {
           <label><input type="radio" name="split" value="covered" ${e0.split === 'covered' ? 'checked' : ''}><span data-coverlbl>They cover it</span></label>
         </div>
         <div data-sharebox>
-          <span class="lbl">Shared by</span>
+          <span class="lbl">Shared equally by</span>
           ${chips('sharedWith', everyone, sharedWith0, 'checkbox')}
-          <div class="shares" data-shares></div>
           <p class="hint" data-sharesum></p>
         </div>
       </div>
@@ -863,9 +862,17 @@ function expenseForm(tripId, existing) {
       ${errBox()}
       <div class="actions">${existing ? delBtn() : ''}<button class="btn primary grow" type="submit">${icon('check')} Save</button></div>
     </form>`, (root, form) => {
-    const shareState = new Map(Object.entries(existing?.shares || {}));
-    const touched = new Set(existing?.split === 'shared' ? Object.keys(existing.shares || {}) : []);
-    let lastPaid = existing?.paidAmount || 0;
+    // equal shares in whole rupees; any leftover rupee goes to the payer
+    const equalShares = c => {
+      const ids = [...form.querySelectorAll('input[name=sharedWith]:checked')].map(i => i.value);
+      const out = {};
+      if (!ids.length || !(c.paidAmount > 0)) return out;
+      const each = Math.floor(c.paidAmount / ids.length);
+      ids.forEach(id => { out[id] = each; });
+      const extra = round(c.paidAmount - each * ids.length);
+      if (extra) { const k = ids.includes(c.paidBy) ? c.paidBy : ids[ids.length - 1]; out[k] = round(out[k] + extra); }
+      return out;
+    };
 
     const calc = () => {
       const amount = parseAmount(form.amount.value) || 0;
@@ -896,33 +903,14 @@ function expenseForm(tripId, existing) {
       const shared = form.querySelector('input[name=split]:checked')?.value === 'shared';
       root.querySelector('[data-sharebox]').hidden = !shared;
       if (!shared) return;
-      if (Math.abs(c.paidAmount - lastPaid) > 0.001) { for (const k of [...touched]) touched.delete(k); lastPaid = c.paidAmount; }
-      const ids = [...form.querySelectorAll('input[name=sharedWith]:checked')].map(i => i.value);
-      const untouched = ids.filter(id => !touched.has(id)).sort((x, y) => (x === c.paidBy) - (y === c.paidBy));
-      const fixed = ids.filter(id => touched.has(id)).reduce((a, id) => a + (shareState.get(id) || 0), 0);
-      const each = untouched.length ? Math.floor((c.paidAmount - fixed) / untouched.length) : 0;
-      untouched.forEach((id, i) => {
-        const last = i === untouched.length - 1;
-        shareState.set(id, last ? round(c.paidAmount - fixed - each * (untouched.length - 1)) : each);
-      });
-      root.querySelector('[data-shares]').innerHTML = ids.map(id => `
-        <label class="share"><span>${esc(S.personName(id))}${id === c.paidBy ? ' <small>(paid)</small>' : ''}</span><span class="share-in"><small>Rs</small><input data-share="${id}" inputmode="decimal" value="${shareState.get(id) ?? 0}"></span></label>`).join('');
-      updateSum();
-    };
-    const updateSum = () => {
-      const c = calc();
-      const tot = [...form.querySelectorAll('[data-share]')].reduce((a, i) => a + (parseAmount(i.value) || 0), 0);
-      const diff = round(c.paidAmount - tot);
-      const el = root.querySelector('[data-sharesum]');
-      el.classList.toggle('bad', Math.abs(diff) > 0.009);
-      el.textContent = Math.abs(diff) <= 0.009 ? `Shares add up to ${rs(c.paidAmount)}.` : diff > 0 ? `${rs(diff)} still to assign.` : `${rs(-diff)} too much.`;
+      const sh = equalShares(c);
+      const n = Object.keys(sh).length;
+      const each = n ? Math.floor(c.paidAmount / n) : 0;
+      root.querySelector('[data-sharesum]').textContent = n ? `${rs(each)} each.${c.paidBy === 'me' ? ' The others will owe you their part.' : ` Everyone else will owe ${payerName} their part.`}` : 'Pick who shares it.';
     };
     sync();
-    form.addEventListener('change', e => { if (['source', 'extraPayer', 'split', 'sharedWith'].includes(e.target.name)) { if (e.target.name === 'sharedWith') { for (const k of [...touched]) touched.delete(k); } sync(); } });
-    form.addEventListener('input', e => {
-      if (e.target.name === 'amount') sync();
-      if (e.target.dataset.share) { touched.add(e.target.dataset.share); shareState.set(e.target.dataset.share, parseAmount(e.target.value) || 0); updateSum(); }
-    });
+    form.addEventListener('change', e => { if (['source', 'extraPayer', 'split', 'sharedWith'].includes(e.target.name)) sync(); });
+    form.addEventListener('input', e => { if (e.target.name === 'amount') sync(); });
     form.addEventListener('submit', ev => {
       ev.preventDefault();
       const c = calc();
@@ -933,9 +921,8 @@ function expenseForm(tripId, existing) {
       if (c.paidAmount > 0) {
         split = form.querySelector('input[name=split]:checked')?.value || 'shared';
         if (split === 'shared') {
-          for (const inp of form.querySelectorAll('[data-share]')) { const v = parseAmount(inp.value) || 0; if (v > 0) shares[inp.dataset.share] = v; }
-          const tot = Object.values(shares).reduce((a, v) => a + v, 0);
-          if (Math.abs(tot - c.paidAmount) > 0.01) return showErr(form, `Shares must add up to ${rs(c.paidAmount)} (now ${rs(tot)}).`);
+          shares = equalShares(c);
+          if (!Object.keys(shares).length) return showErr(form, 'Pick who shares it, or choose who covers it.');
         }
       }
       S.tripUpsert(tripId, 'expenses', {
@@ -1233,7 +1220,7 @@ function addMenu() {
     <div class="menu">
       <button class="menu-item" data-act="newTxn" data-type="out"><span class="row-ic k-out">${icon('out')}</span><span><b>Money out</b><small>Spent or paid something</small></span></button>
       <button class="menu-item" data-act="newTxn" data-type="in"><span class="row-ic k-in">${icon('in')}</span><span><b>Money in</b><small>Salary, pocket money, a gift…</small></span></button>
-      <button class="menu-item" data-act="debtForm" data-kind="lent"><span class="row-ic k-debt">${icon('debt')}</span><span><b>Friend money</b><small>Lent, borrowed or paid back</small></span></button>
+      <button class="menu-item" data-act="debtForm" data-kind="lent"><span class="row-ic k-debt">${icon('debt')}</span><span><b>Friend money</b><small>Money given or taken</small></span></button>
       ${active.map(t => `<button class="menu-item" data-act="expenseForm" data-trip="${t.id}"><span class="row-ic k-trip">${icon('trips')}</span><span><b>${esc(t.name)} expense</b><small>From the trip wallet</small></span></button>`).join('')}
     </div>`);
 }
@@ -1252,9 +1239,9 @@ const ACTIONS = {
   newPerson: () => personForm(null),
   editPerson: d => personForm(S.findPerson(d.id)),
   debtForm: d => debtForm(null, { kind: d.kind, person: d.person }),
-  settle: d => {
+  payback: d => {
     const { net } = S.personLedger(d.id);
-    debtForm(null, { kind: net > 0 ? 'got_back' : 'paid_back', person: d.id, amount: Math.abs(net) });
+    debtForm(null, { kind: net > 0 ? 'got_back' : 'paid_back', person: d.id });
   },
   tripForm: d => tripForm(d.id ? S.findTrip(d.id) : null),
   depositForm: (d, el) => { if (el.dataset.locked) return toast('Reopen the trip to edit'); depositForm(d.trip, d.id ? S.findTrip(d.trip).deposits.find(x => x.id === d.id) : null); },
