@@ -1,0 +1,9 @@
+# design tool working files
+.impeccable/review/
+.impeccable/src/
+.impeccable/build/
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/hook.cache.json
+.impeccable/config.local.json
+*.log
